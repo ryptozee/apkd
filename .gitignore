@@ -1,0 +1,22 @@
+# Build output
+bin/
+dist/
+
+# Downloaded apps and their provenance manifests
+*.apk
+*.apks
+*.xapk
+*.obb
+*.apk.json
+*.apks.json
+
+# Secrets: never commit
+accounts.json
+.env
+.env.*
+# API keys files (apkd -keys-file)
+keys.txt
+*.keys
+
+# Local tool state
+.claude/

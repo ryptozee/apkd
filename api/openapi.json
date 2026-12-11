@@ -1,0 +1,151 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "APKd",
+    "version": "0.1.0",
+    "description": "Download free, publicly listed Google Play apps (APK or split bundle) for authorised mobile app security research. Uses Play's anonymous device lane; no Google account is involved.\n\nRate limits: requests to /api/* are limited per client IP, IPv6 per /64 (anonymous) or per API key (keyed, higher quota) with a token bucket. Exceeding it returns 429 with a Retry-After header. /healthz and /openapi.json are not limited.\n\nAPI keys are optional unless the server requires them. Send one as the X-API-Key header (preferred) or the `key` query parameter. An unknown key returns 401."
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKeyHeader": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+      "apiKeyQuery": {"type": "apiKey", "in": "query", "name": "key"}
+    },
+    "parameters": {
+      "url": {"name": "url", "in": "query", "required": true, "description": "Google Play app link (play.google.com/store/apps/details?id=...) or a bare package name.", "schema": {"type": "string"}, "example": "com.example.app"},
+      "abi": {"name": "abi", "in": "query", "required": false, "schema": {"type": "string", "enum": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]}},
+      "sdk": {"name": "sdk", "in": "query", "required": false, "description": "Device API level.", "schema": {"type": "integer", "minimum": 21, "maximum": 40}},
+      "dpi": {"name": "dpi", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]}},
+      "vc": {"name": "vc", "in": "query", "required": false, "description": "Version code; omit for the latest.", "schema": {"type": "integer", "minimum": 1}}
+    },
+    "headers": {
+      "Retry-After": {"description": "Seconds to wait before retrying.", "schema": {"type": "integer", "minimum": 1}}
+    },
+    "schemas": {
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
+      "File": {
+        "type": "object",
+        "required": ["name", "type", "size"],
+        "properties": {
+          "name": {"type": "string", "example": "base.apk"},
+          "type": {"type": "string", "enum": ["base", "split", "obb"]},
+          "size": {"type": "integer", "format": "int64"},
+          "sha256": {"type": "string"}
+        }
+      },
+      "Info": {
+        "type": "object",
+        "required": ["package", "versionCode", "files", "format", "download"],
+        "properties": {
+          "package": {"type": "string"},
+          "title": {"type": "string"},
+          "developer": {"type": "string"},
+          "versionName": {"type": "string"},
+          "versionCode": {"type": "integer"},
+          "minSdk": {"type": "integer"},
+          "files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}},
+          "format": {"type": "string", "enum": ["apk", "apks"]},
+          "download": {"type": "string", "description": "Relative link to /api/download for this release.", "example": "/api/download?url=com.example.app"},
+          "device": {"$ref": "#/components/schemas/Device"}
+        }
+      },
+      "Device": {
+        "type": "object",
+        "description": "The device profile Google Play was shown for this request, after applying abi, sdk and dpi. The CLI's download manifest records the same object.",
+        "required": ["profile", "abi", "sdk", "density"],
+        "properties": {
+          "profile": {"type": "string", "description": "Built-in device profile name.", "example": "px_9a"},
+          "abi": {"type": "array", "description": "Native platforms presented, preferred first.", "items": {"type": "string"}, "example": ["arm64-v8a"]},
+          "sdk": {"type": "integer", "description": "Android API level.", "example": 35},
+          "density": {"type": "integer", "description": "Screen density in dpi.", "example": 420}
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {"description": "Invalid input.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unauthorized": {"description": "Unknown API key, or a key is required and none was sent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "NotFound": {"description": "App not on Google Play.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unprocessable": {"description": "Paid, or unavailable for this device/region.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "TooManyRequests": {"description": "Client rate limit exceeded, or (for /api/download) the client already has the maximum number of downloads in progress.", "headers": {"Retry-After": {"$ref": "#/components/headers/Retry-After"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "BadGateway": {"description": "Google Play or its CDN failed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unavailable": {"description": "Google Play is rate limiting this server's device sessions, or (for /api/download) the server is at its limit of concurrent downloads.", "headers": {"Retry-After": {"$ref": "#/components/headers/Retry-After"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "GatewayTimeout": {"description": "Google Play did not answer in time.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    }
+  },
+  "security": [{}, {"apiKeyHeader": []}, {"apiKeyQuery": []}],
+  "paths": {
+    "/api/info": {
+      "get": {
+        "summary": "Resolve an app's latest (or a given) release",
+        "operationId": "getInfo",
+        "parameters": [
+          {"$ref": "#/components/parameters/url"},
+          {"$ref": "#/components/parameters/abi"},
+          {"$ref": "#/components/parameters/sdk"},
+          {"$ref": "#/components/parameters/dpi"},
+          {"$ref": "#/components/parameters/vc"}
+        ],
+        "responses": {
+          "200": {"description": "Release metadata.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Info"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "502": {"$ref": "#/components/responses/BadGateway"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "504": {"$ref": "#/components/responses/GatewayTimeout"}
+        }
+      }
+    },
+    "/api/download": {
+      "get": {
+        "summary": "Download the release: a single .apk, or an .apks zip of base + splits (+ OBB)",
+        "operationId": "download",
+        "parameters": [
+          {"$ref": "#/components/parameters/url"},
+          {"$ref": "#/components/parameters/abi"},
+          {"$ref": "#/components/parameters/sdk"},
+          {"$ref": "#/components/parameters/dpi"},
+          {"$ref": "#/components/parameters/vc"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, streamed. Content-Disposition names it <pkg>_<versionCode>.apk or .apks. The end of the body is held back until every APK matches Play's SHA-256; on a mismatch, a broken CDN stream or a client that stops reading, the connection is aborted, so the client sees a failed transfer rather than a complete unverified file.",
+            "content": {
+              "application/vnd.android.package-archive": {"schema": {"type": "string", "format": "binary"}},
+              "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "502": {"$ref": "#/components/responses/BadGateway"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "504": {"$ref": "#/components/responses/GatewayTimeout"}
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "summary": "Liveness probe (not rate limited, no key needed)",
+        "operationId": "healthz",
+        "security": [{}],
+        "responses": {
+          "200": {"description": "Alive.", "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string", "enum": ["ok"]}}}}}}
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI document (not rate limited, no key needed)",
+        "operationId": "openapi",
+        "security": [{}],
+        "responses": {
+          "200": {"description": "OpenAPI 3 document.", "content": {"application/json": {"schema": {"type": "object"}}}}
+        }
+      }
+    }
+  }
+}

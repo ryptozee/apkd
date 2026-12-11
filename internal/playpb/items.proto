@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// /fdfe/getItems request, response and the x-dfe-item-field-mask, with only
+// the fields APKd reads. The response is a bare ItemResponse.
+// Message names and field numbers follow gplayapi's (Aurora OSS) definitions
+// of Google Play's wire format (lib/src/main/proto).
+syntax = "proto3";
+
+package apkd.playpb;
+
+option go_package = "github.com/ryptozee/apkd/internal/playpb";
+
+message ItemRequest {
+  message Identifier {
+    string id = 1; // package name
+  }
+  message Info {
+    Identifier identifier = 1;
+  }
+  message ItemWrapper {
+    Info info = 1;
+  }
+  repeated ItemWrapper items = 2;
+}
+
+// Encoded (standard base64, unpadded) into the x-dfe-item-field-mask header.
+// Each field is a little-endian bitset of field numbers.
+message FieldMask {
+  bytes shared_fields = 3;        // RegionalMetadata field numbers
+  bytes type_specific_fields = 4; // GenericMetadata field numbers
+}
+
+message ItemResponse {
+  message Text {
+    string data = 1;
+  }
+
+  message Money {
+    int64 micros = 1;
+    string formatted_amount = 2;
+  }
+  message Amount {
+    Money money = 1;
+  }
+  message Offer {
+    Amount amount = 2;
+  }
+  message OfferWrapper {
+    repeated Offer offer = 1;
+  }
+  message Price {
+    OfferWrapper offer_wrapper = 1;
+  }
+
+  message Availability {
+    uint32 restriction = 1;
+  }
+
+  message RegionalMetadata {
+    Text app_name = 1;
+    Price price = 10;
+    Availability availability = 11;
+  }
+
+  message VersionInfo {
+    int64 version_code = 1;
+    string version_string = 2;
+    int32 offer_type = 3;
+  }
+
+  message Tag {
+    string name = 1;
+  }
+
+  message DeveloperInfoMetadata {
+    string name = 1;
+  }
+  message DeveloperInfo {
+    DeveloperInfoMetadata metadata = 5;
+  }
+
+  message GenericMetadata {
+    VersionInfo version_info = 2;
+    Tag developer_tag = 14;
+    DeveloperInfo developer_info = 15;
+    Text developer_name = 45;
+  }
+
+  message MetadataWrapper {
+    Text package_name = 1;
+    RegionalMetadata regional_metadata = 2;
+    GenericMetadata generic_metadata = 3;
+  }
+
+  message Item {
+    MetadataWrapper metadata = 2;
+  }
+
+  repeated Item item = 11;
+}

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// /fdfe/delivery response (anonymous lane):
+// PlayResponse.payload.deliveryResponse, with only the fields APKd reads.
+// Message names and field numbers follow gplayapi's (Aurora OSS) definitions
+// of Google Play's wire format (lib/src/main/proto).
+syntax = "proto3";
+
+package apkd.playpb;
+
+option go_package = "github.com/ryptozee/apkd/internal/playpb";
+
+message PlayResponse {
+  PlayPayload payload = 1;
+}
+
+message PlayPayload {
+  DeliveryResponse delivery_response = 21;
+}
+
+message DeliveryResponse {
+  // 1 ok, 2/9 not supported on this device, 3 not purchased, 7 removed.
+  int32 status = 1;
+  AppDelivery app_delivery = 2;
+}
+
+message HttpCookie {
+  string name = 1;
+  string value = 2;
+}
+
+// An additional (expansion) file. Play sends only a sha1 for these.
+message FileMetadata {
+  int32 file_type = 1; // 0 main, otherwise patch
+  int64 version_code = 2;
+  int64 size = 3;
+  string download_url = 4;
+  string sha1 = 8;
+}
+
+message SplitDelivery {
+  string name = 1;
+  int64 download_size = 2;
+  string sha1 = 4;
+  string download_url = 5;
+  string sha256 = 9;
+}
+
+message AppDelivery {
+  int64 download_size = 1;
+  string sha1 = 2;
+  string download_url = 3;
+  repeated FileMetadata extra_files = 4;
+  repeated HttpCookie cookies = 5;
+  repeated SplitDelivery split_delivery = 15;
+  string sha256_hash = 19;
+  int32 served_version_code = 29;
+}

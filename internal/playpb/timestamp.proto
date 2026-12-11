@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Timestamps nested inside x-ps-rh. proto3: zero values are omitted on the
+// wire, as Play's client does.
+// Message names and field numbers follow gplayapi's (Aurora OSS) definitions
+// of Google Play's wire format (lib/src/main/proto).
+syntax = "proto3";
+
+package apkd.playpb;
+
+option go_package = "github.com/ryptozee/apkd/internal/playpb";
+
+message Timestamp {
+  uint64 seconds = 1;
+  uint32 nanos = 2;
+}
+
+message TimestampWrapper {
+  Timestamp timestamp = 1;
+}
+
+message TimestampEntry {
+  string entry = 1;
+  Timestamp timestamp = 2;
+}
+
+message NestedTimestamp {
+  TimestampWrapper wrapper = 1;
+  Timestamp timestamp = 2;
+}
+
+message TimestampContainer {
+  NestedTimestamp nested_timestamp = 6;
+}

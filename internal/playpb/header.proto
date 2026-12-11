@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The anonymous lane's x-ps-rh request header. proto2 so presence-only
+// fields (an empty string, a zero) still go on the wire.
+// Message names and field numbers follow gplayapi's (Aurora OSS) definitions
+// of Google Play's wire format (lib/src/main/proto).
+syntax = "proto2";
+
+package apkd.playpb;
+
+option go_package = "github.com/ryptozee/apkd/internal/playpb";
+
+import "timestamp.proto";
+
+message RequestHeader {
+  optional StringWrapper encoded_timestamps = 1;
+  optional LocalityWrapper locality = 11;
+  optional IntWrapper unknown = 12;
+  optional string empty = 14;
+  optional DeviceMeta device_meta = 20;
+  optional UserAgent user_agent = 21;
+  optional Uuid uuid = 27;
+}
+
+message StringWrapper {
+  optional string data = 1;
+}
+
+message LocalityWrapper {
+  optional string encoded_locality_proto = 1;
+}
+
+message IntWrapper {
+  optional uint32 integer = 1;
+}
+
+message DeviceMeta {
+  optional AndroidVersionMeta android = 1;
+  optional UnknownByte12 unknown1 = 2;
+  optional uint32 unknown2 = 3;
+}
+
+message AndroidVersionMeta {
+  optional uint32 android_sdk = 1;
+  optional string build_number = 2;
+  optional string android_version = 3;
+  optional uint64 vending_version_code = 4;
+}
+
+message UnknownByte12 {
+  optional bytes bytes = 12;
+}
+
+message UserAgent {
+  optional string device_name = 1;
+  optional string device_hardware = 2;
+  optional string device_model_name = 3;
+  optional string finsky_version = 4;
+  optional string device_product_name = 5;
+  optional uint64 android_id = 6;
+  optional string build_fingerprint = 7;
+}
+
+message Uuid {
+  optional string uuid = 1;
+  optional uint32 unknown = 2;
+}
+
+message Locality {
+  optional uint32 unknown1 = 2;
+  optional uint32 unknown2 = 3;
+  optional string country_code = 4;
+  optional TimestampEntry region = 8;
+  optional TimestampEntry country = 9;
+  optional uint32 unknown3 = 11;
+}

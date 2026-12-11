@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Device check-in and device-config upload (/checkin and
+// /fdfe/uploadDeviceConfig wire format), with only the fields APKd sends or
+// reads. proto2, because Play's client puts explicit zero values (id,
+// lastCheckinMsec, fragment...) on the wire.
+// Message names and field numbers follow gplayapi's (Aurora OSS) definitions
+// of Google Play's wire format (lib/src/main/proto).
+syntax = "proto2";
+
+package apkd.playpb;
+
+option go_package = "github.com/ryptozee/apkd/internal/playpb";
+
+message AndroidCheckinRequest {
+  optional int64 id = 2;
+  optional AndroidCheckinProto checkin = 4;
+  optional string locale = 6;
+  optional string time_zone = 12;
+  optional int32 version = 14;
+  optional DeviceConfigurationProto device_configuration = 18;
+  optional int32 fragment = 20;
+}
+
+message AndroidCheckinProto {
+  optional AndroidBuildProto build = 1;
+  optional int64 last_checkin_msec = 2;
+  optional string cell_operator = 6;
+  optional string sim_operator = 7;
+  optional string roaming = 8;
+  optional int32 user_number = 9;
+}
+
+message AndroidBuildProto {
+  optional string id = 1;       // Build.FINGERPRINT
+  optional string product = 2;  // Build.HARDWARE
+  optional string carrier = 3;  // Build.BRAND
+  optional string radio = 4;
+  optional string bootloader = 5;
+  optional string client = 6;
+  optional int64 timestamp = 7; // seconds
+  optional int32 google_services = 8;
+  optional string device = 9;
+  optional int32 sdk_version = 10;
+  optional string model = 11;
+  optional string manufacturer = 12;
+  optional string build_product = 13;
+  optional bool ota_installed = 14;
+}
+
+message AndroidCheckinResponse {
+  optional fixed64 android_id = 7;
+  optional string device_checkin_consistency_token = 12;
+}
+
+message DeviceConfigurationProto {
+  optional int32 touch_screen = 1;
+  optional int32 keyboard = 2;
+  optional int32 navigation = 3;
+  optional int32 screen_layout = 4;
+  optional bool has_hard_keyboard = 5;
+  optional bool has_five_way_navigation = 6;
+  optional int32 screen_density = 7;
+  optional int32 gl_es_version = 8;
+  repeated string system_shared_library = 9;
+  repeated string system_available_feature = 10;
+  repeated string native_platform = 11;
+  optional int32 screen_width = 12;
+  optional int32 screen_height = 13;
+  repeated string system_supported_locale = 14;
+  repeated string gl_extension = 15;
+  optional int32 device_class = 16;
+  optional int32 low_ram_device = 19;
+  optional int64 total_memory_bytes = 20;
+  optional int32 max_num_of_cpu_cores = 21;
+  repeated DeviceFeature device_feature = 26;
+}
+
+message DeviceFeature {
+  optional string name = 1;
+  optional int32 value = 2;
+}
+
+message UploadDeviceConfigRequest {
+  optional DeviceConfigurationProto device_configuration = 1;
+}
+
+message UploadDeviceConfigResponse {
+  optional string upload_device_config_token = 1;
+}
+
+// The v1 fdfe response envelope; only the uploadDeviceConfig payload.
+message ResponseWrapper {
+  optional WrapperPayload payload = 1;
+}
+
+message WrapperPayload {
+  optional UploadDeviceConfigResponse upload_device_config_response = 28;
+}
