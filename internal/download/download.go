@@ -24,13 +24,15 @@ import (
 	"time"
 
 	"github.com/ryptozee/apkd/internal/apk"
+	"github.com/ryptozee/apkd/internal/apksig"
 )
 
 var (
-	ErrNoFiles     = errors.New("google play returned no files")
-	ErrUnsafeName  = errors.New("google play returned an unsafe file name")
-	ErrChecksum    = errors.New("sha-256 mismatch")
-	ErrFetchFailed = errors.New("fetching from the Play CDN failed")
+	ErrNoFiles        = errors.New("google play returned no files")
+	ErrUnsafeName     = errors.New("google play returned an unsafe file name")
+	ErrChecksum       = errors.New("sha-256 mismatch")
+	ErrFetchFailed    = errors.New("fetching from the Play CDN failed")
+	ErrSignerMismatch = errors.New("the APKs are not all signed with the same certificates")
 )
 
 // Entry names come from Google Play, but are still validated before being
@@ -138,12 +140,14 @@ func fetch(ctx context.Context, c *http.Client, f apk.File) (io.ReadCloser, int,
 }
 
 // FileSum describes one file as it was actually written: its byte count and
-// the SHA-256 of those bytes, computed while streaming.
+// the SHA-256 of those bytes, computed while streaming, and for an APK the
+// certificates in its v2/v3 signing block (nil if it has none).
 type FileSum struct {
-	Name   string       `json:"name"`
-	Type   apk.FileType `json:"type"`
-	Size   int64        `json:"size"`
-	SHA256 string       `json:"sha256"`
+	Name   string         `json:"name"`
+	Type   apk.FileType   `json:"type"`
+	Size   int64          `json:"size"`
+	SHA256 string         `json:"sha256"`
+	Signer *apksig.Signer `json:"signer,omitempty"`
 }
 
 // Write streams bodies (in rel.Files order) to w: the raw file for a single
@@ -217,6 +221,32 @@ type Saved struct {
 	Files []FileSum // in rel.Files order, as written and verified
 }
 
+// Signer returns the signer shared by every APK in the download (OBBs are
+// not APKs and are skipped): the base APK's, or nil if no APK has a v2/v3
+// signing block. If the APKs disagree, which Android would refuse to
+// install, it returns ErrSignerMismatch naming the first odd file.
+func (s *Saved) Signer() (*apksig.Signer, error) {
+	var first *FileSum
+	for i := range s.Files {
+		f := &s.Files[i]
+		if f.Type == apk.OBB {
+			continue
+		}
+		if first == nil {
+			first = f
+			continue
+		}
+		same := f.Signer == nil && first.Signer == nil || first.Signer.SameCertificates(f.Signer)
+		if !same {
+			return nil, fmt.Errorf("%w: %s and %s", ErrSignerMismatch, first.Name, f.Name)
+		}
+	}
+	if first == nil {
+		return nil, nil
+	}
+	return first.Signer, nil
+}
+
 // Save downloads rel into dir (created if missing) as Filename(rel). It
 // writes to a temp file and renames it into place, so dir never holds a
 // partial or unverified download.
@@ -249,7 +279,51 @@ func Save(ctx context.Context, c *http.Client, rel *apk.Release, dir string, o S
 	if err != nil {
 		return nil, err
 	}
+	readSigners(final, rel, sums)
 	return &Saved{Path: final, Files: sums}, nil
+}
+
+// readSigners records the signer of every APK in the saved file at path.
+// An APK without a v2/v3 signing block, or one that cannot be read, gets
+// none; that is reported, not an error, since the bytes are already
+// verified against Play.
+func readSigners(path string, rel *apk.Release, sums []FileSum) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return
+	}
+	if !IsBundle(rel) {
+		if sums[0].Type != apk.OBB {
+			sums[0].Signer, _ = apksig.Read(f, st.Size())
+		}
+		return
+	}
+	// Entries are stored uncompressed, so each APK can be read in place.
+	zr, err := zip.NewReader(f, st.Size())
+	if err != nil {
+		return
+	}
+	entries := map[string]*zip.File{}
+	for _, e := range zr.File {
+		entries[e.Name] = e
+	}
+	for i := range sums {
+		e, ok := entries[sums[i].Name]
+		if !ok || sums[i].Type == apk.OBB || e.Method != zip.Store {
+			continue
+		}
+		off, err := e.DataOffset()
+		if err != nil {
+			continue
+		}
+		size := int64(e.UncompressedSize64)
+		sums[i].Signer, _ = apksig.Read(io.NewSectionReader(f, off, size), size)
+	}
 }
 
 // writeAtomic writes path via a temp file in the same directory and a

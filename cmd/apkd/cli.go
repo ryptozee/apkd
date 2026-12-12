@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ryptozee/apkd/internal/apk"
+	"github.com/ryptozee/apkd/internal/apksig"
 	"github.com/ryptozee/apkd/internal/download"
 	"github.com/ryptozee/apkd/internal/options"
 	"github.com/ryptozee/apkd/internal/playurl"
@@ -59,7 +61,7 @@ func downloadCommand(ctx context.Context, r apk.Resolver, cdn *http.Client, job 
 		size += f.Size
 	}
 	fmt.Fprintf(stderr, "%s %s (%d) by %s: %d file(s), %.1f MB\n",
-		rel.Title, rel.VersionName, rel.VersionCode, rel.Developer, len(rel.Files), float64(size)/1e6)
+		printable(rel.Title), printable(rel.VersionName), rel.VersionCode, printable(rel.Developer), len(rel.Files), float64(size)/1e6)
 	if cdn == nil {
 		cdn = http.DefaultClient
 	}
@@ -75,5 +77,39 @@ func downloadCommand(ctx context.Context, r apk.Resolver, cdn *http.Client, job 
 		return fmt.Errorf("saved %s, but writing its manifest failed: %w", saved.Path, err)
 	}
 	fmt.Fprintf(stderr, "manifest: %s\n", mpath)
+	// Android refuses to install splits signed differently from the base,
+	// so a mismatch is reported as an error; the manifest lists each file's
+	// signer for a closer look.
+	signer, err := saved.Signer()
+	if err != nil {
+		return fmt.Errorf("saved %s, but %w (see each file's signer in %s)", saved.Path, err, mpath)
+	}
+	reportSigner(stderr, signer)
 	return nil
+}
+
+// printable replaces control characters, so text taken from Google Play or
+// from inside an APK cannot send escape sequences to the terminal.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+// reportSigner prints who signed the download.
+func reportSigner(w io.Writer, s *apksig.Signer) {
+	if s == nil {
+		fmt.Fprintln(w, "signed by: unknown (no v2/v3 signing block)")
+		return
+	}
+	for _, c := range s.Certificates {
+		subject := printable(c.Subject)
+		if subject == "" {
+			subject = "unparsed certificate"
+		}
+		fmt.Fprintf(w, "signed by: %s (%s), certificate SHA-256 %s\n", subject, s.Scheme, c.SHA256)
+	}
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ryptozee/apkd/internal/apk"
+	"github.com/ryptozee/apkd/internal/apksig/apksigtest"
 	"github.com/ryptozee/apkd/internal/download"
 	"github.com/ryptozee/apkd/internal/options"
 )
@@ -239,6 +240,100 @@ func TestDownloadCommandNamesPackageOnce(t *testing.T) {
 		}
 		if !errors.Is(err, tc.err) {
 			t.Errorf("%s: error chain lost: %v", tc.name, err)
+		}
+	}
+}
+
+// multiCDN serves path -> body.
+func multiCDN(t *testing.T, files map[string]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, files[r.URL.Path])
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func signedRelease(cdn *httptest.Server, base, split string) *apk.Release {
+	return &apk.Release{Package: "com.a.b", Title: "AB", VersionCode: 3, Files: []apk.File{
+		{Name: "base.apk", Type: apk.Base, Size: int64(len(base)), SHA256: sha(base), URL: cdn.URL + "/base"},
+		{Name: "split_config.x86_64.apk", Type: apk.Split, Size: int64(len(split)), SHA256: sha(split), URL: cdn.URL + "/split"},
+	}}
+}
+
+func TestDownloadCommandReportsSigner(t *testing.T) {
+	c := apksigtest.Cert(t, "Example Dev")
+	base, split := string(apksigtest.Signed(t, apksigtest.IDV3, c)), string(apksigtest.Signed(t, apksigtest.IDV2, c))
+	cdn := multiCDN(t, map[string]string{"/base": base, "/split": split})
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	job := downloadJob{link: "com.a.b", dir: dir, now: fixedNow}
+	if err := downloadCommand(context.Background(), &fakeResolver{rel: signedRelease(cdn, base, split)}, cdn.Client(), job, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	want := "signed by: CN=Example Dev,O=Example Org (v3), certificate SHA-256 " + apksigtest.Digest(c)
+	if !strings.Contains(stderr.String(), want) {
+		t.Fatalf("stderr lacks %q:\n%s", want, stderr.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "com.a.b_3.apks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m download.Manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Signer == nil || m.Signer.Certificates[0].SHA256 != apksigtest.Digest(c) {
+		t.Fatalf("manifest signer = %+v", m.Signer)
+	}
+}
+
+func TestDownloadCommandFailsWhenSplitsAreSignedDifferently(t *testing.T) {
+	base := string(apksigtest.Signed(t, apksigtest.IDV3, apksigtest.Cert(t, "Real Dev")))
+	split := string(apksigtest.Signed(t, apksigtest.IDV3, apksigtest.Cert(t, "Someone Else")))
+	cdn := multiCDN(t, map[string]string{"/base": base, "/split": split})
+	dir := t.TempDir()
+	var stdout bytes.Buffer
+	job := downloadJob{link: "com.a.b", dir: dir, now: fixedNow}
+	err := downloadCommand(context.Background(), &fakeResolver{rel: signedRelease(cdn, base, split)}, cdn.Client(), job, &stdout, io.Discard)
+	if !errors.Is(err, download.ErrSignerMismatch) {
+		t.Fatalf("err = %v, want ErrSignerMismatch", err)
+	}
+	path := filepath.Join(dir, "com.a.b_3.apks")
+	if stdout.String() != path+"\n" {
+		t.Fatalf("the download is kept and its path printed; stdout = %q", stdout.String())
+	}
+	if _, err := os.Stat(path + ".json"); err != nil {
+		t.Fatalf("the manifest records the per-file signers even then: %v", err)
+	}
+}
+
+func TestDownloadCommandNotesMissingSigner(t *testing.T) {
+	body := "APKBYTES" // no signing block
+	cdn := cdnServer(t, body)
+	r := &fakeResolver{rel: &apk.Release{Package: "com.a.b", VersionCode: 3,
+		Files: []apk.File{{Name: "base.apk", Type: apk.Base, Size: int64(len(body)), SHA256: sha(body), URL: cdn.URL + "/x"}}}}
+	var stderr bytes.Buffer
+	job := downloadJob{link: "com.a.b", dir: t.TempDir(), now: fixedNow}
+	if err := downloadCommand(context.Background(), r, cdn.Client(), job, io.Discard, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "signed by: unknown (no v2/v3 signing block)") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+// Text from Play and from inside APKs is printed to a terminal, so control
+// characters (escape sequences could rewrite the screen) are replaced.
+func TestPrintableStripsControlCharacters(t *testing.T) {
+	for in, want := range map[string]string{
+		"GitHub":                        "GitHub",
+		"Évian Café 日本":                 "Évian Café 日本",
+		"evil\x1b[2Jtitle":              "evil?[2Jtitle",
+		"line\nbreak\ttab\x00nul\u009b": "line?break?tab?nul?",
+	} {
+		if got := printable(in); got != want {
+			t.Errorf("printable(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

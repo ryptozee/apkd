@@ -159,6 +159,21 @@ for a file (it does for APKs), a mismatch aborts the download. The
 download is written to a temporary name and renamed only when it is complete
 and verified, so a failed or tampered download leaves nothing behind.
 
+APKd then reports who signed the app, read from the APK Signing Block
+(schemes v2, v3 and v3.1, the ones Android checks on install):
+
+```
+signed by: CN=Release Engineering,OU=Release Engineering,O=Mozilla Corporation,L=Mountain View,ST=California,C=US (v3), certificate SHA-256 a78b62a5165b4494b2fead9e76a280d22d937fee6251aece599446b2ea319b04
+```
+
+Compare the certificate SHA-256 with the one the developer publishes, or with
+earlier versions, to confirm the app really comes from them. If the split
+APKs are not all signed with the base APK's certificates, which Android would
+refuse to install, APKd keeps the download but exits with an error. APKd
+reads the certificates; it does not re-verify the signatures, since every APK
+already matched the SHA-256 Google Play delivered. Apps signed only with the
+old JAR scheme (v1) show `signed by: unknown`.
+
 Progress goes to stderr, and only the saved path goes to stdout, so this
 works in scripts:
 
@@ -174,11 +189,15 @@ after the download has been verified, and records:
 
 - `manifestVersion`, `package`, `versionCode`, `versionName`, `title`,
   `developer` and `format` (`apk` or `apks`);
+- `signer`: the signature `scheme` (`v3.1`, `v3` or `v2`) and the
+  `certificates`, each with the `sha256` of the DER certificate and its
+  `subject`. It is left out if the APKs have no v2/v3 signing block or do
+  not all agree;
 - `device`: the `profile`, `abi` list, `sdk` and `density` (dpi) Google Play
   was shown;
 - `downloadedAt` (UTC, RFC 3339) and `apkdVersion`;
-- `files`: for each file its `name`, `type` (`base`, `split` or `obb`), and
-  the `size` and `sha256` of the bytes written.
+- `files`: for each file its `name`, `type` (`base`, `split` or `obb`), the
+  `size` and `sha256` of the bytes written, and for APKs their own `signer`.
 
 It contains no URLs, cookies or request headers. New fields may be added;
 `manifestVersion` changes only for incompatible changes.
@@ -192,12 +211,20 @@ It contains no URLs, cookies or request headers. New fields may be added;
   "title": "Example",
   "developer": "Example Inc.",
   "format": "apks",
+  "signer": {
+    "scheme": "v3",
+    "certificates": [
+      { "sha256": "9f3c…", "subject": "CN=Example Inc.,O=Example Inc.,C=US" }
+    ]
+  },
   "device": { "profile": "px_9a", "abi": ["arm64-v8a"], "sdk": 35, "density": 420 },
   "downloadedAt": "2026-12-10T09:30:15Z",
-  "apkdVersion": "v0.1.0",
+  "apkdVersion": "v0.2.0",
   "files": [
-    { "name": "base.apk", "type": "base", "size": 21734567, "sha256": "…" },
-    { "name": "split_config.arm64_v8a.apk", "type": "split", "size": 51234, "sha256": "…" }
+    { "name": "base.apk", "type": "base", "size": 21734567, "sha256": "…",
+      "signer": { "scheme": "v3", "certificates": [ { "sha256": "9f3c…", "subject": "…" } ] } },
+    { "name": "split_config.arm64_v8a.apk", "type": "split", "size": 51234, "sha256": "…",
+      "signer": { "scheme": "v3", "certificates": [ { "sha256": "9f3c…", "subject": "…" } ] } }
   ]
 }
 ```
@@ -427,6 +454,7 @@ internal/auth/       session pool: lazy creation, rotation, backoff
 internal/gplay/      check-in, device config, details and delivery
 internal/playpb/     protobuf messages for the Play protocol
 internal/download/   streaming, verification and .apks packaging
+internal/apksig/     signing certificates from the APK Signing Block (v2, v3, v3.1)
 internal/apk/        domain types and the Resolver interface
 internal/server/     HTTP API, rate limits, keys, timeouts, logging
 internal/options/    shared validation of abi, sdk, dpi and vc
