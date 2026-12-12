@@ -17,10 +17,12 @@ import (
 //go:embed profiles/*.properties
 var profileFS embed.FS
 
-const (
-	defaultName = "px_9a"              // recent 64-bit-only arm64 phone
-	x86Name     = "google_kiwi_x86_64" // Play Games on PC: x86_64 + x86
-)
+// defaultName is the only device APKd presents: a recent 64-bit-only arm64
+// phone. Other ABIs, SDK levels and densities are expressed by changing its
+// properties, never by switching to another device: Play honours the
+// uploaded configuration, while a different device class (for example a
+// Play Games on PC device) changes which apps Play offers at all.
+const defaultName = "px_9a"
 
 // requiredKeys are the properties check-in and request signing need.
 var requiredKeys = []string{
@@ -94,11 +96,10 @@ var abiPlatforms = map[string]string{
 
 const maxSDK = 40
 
-// With returns a copy of p targeted at opt: ABI (the native platform list;
-// an x86 ABI on an ARM device switches to the embedded x86_64 device, and an
-// ARM ABI on an x86 device back to the default device), SDK level and screen
-// density. Zero values keep the profile's own. Impossible combinations
-// return an error wrapping ErrUnsupported.
+// With returns a copy of p targeted at opt: ABI (the native platform list,
+// for ARM and x86 alike), SDK level and screen density. Zero values keep the
+// profile's own. Impossible combinations return an error wrapping
+// ErrUnsupported.
 func (p Profile) With(opt apk.Options) (Profile, error) {
 	if opt.VersionCode < 0 {
 		return Profile{}, fmt.Errorf("%w: negative version code", ErrUnsupported)
@@ -109,13 +110,6 @@ func (p Profile) With(opt apk.Options) (Profile, error) {
 		platforms, ok := abiPlatforms[opt.ABI]
 		if !ok {
 			return Profile{}, fmt.Errorf("%w: unknown ABI %q", ErrUnsupported, opt.ABI)
-		}
-		if family(opt.ABI) != family(firstPlatform(out)) {
-			base := defaultName
-			if family(opt.ABI) == "x86" {
-				base = x86Name
-			}
-			out, _ = Lookup(base)
 		}
 		out.Props["Platforms"] = platforms
 	}
@@ -145,20 +139,6 @@ func (p Profile) With(opt apk.Options) (Profile, error) {
 		}
 	}
 	return out, nil
-}
-
-func firstPlatform(p Profile) string {
-	if l := p.list("Platforms"); len(l) > 0 {
-		return l[0]
-	}
-	return ""
-}
-
-func family(abi string) string {
-	if strings.HasPrefix(abi, "x86") {
-		return "x86"
-	}
-	return "arm"
 }
 
 // releaseFor maps an API level to its Android release string.

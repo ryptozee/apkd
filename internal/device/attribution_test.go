@@ -11,8 +11,7 @@ import (
 // comment header, which the parser must skip.
 func TestEmbeddedProfilesCarryAttribution(t *testing.T) {
 	holders := map[string]string{
-		"px_9a":              "2023 The Calyx Institute",
-		"google_kiwi_x86_64": "2024 The Calyx Institute",
+		"px_9a": "2023 The Calyx Institute",
 	}
 	for name, holder := range holders {
 		raw, err := profileFS.ReadFile("profiles/" + name + ".properties")

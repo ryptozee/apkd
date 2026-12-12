@@ -72,6 +72,8 @@ func TestLiveResolve(t *testing.T) {
 	}{
 		{apk.Options{}, []string{"split_config.arm64_v8a.apk", "split_config.xxhdpi.apk"}},
 		{apk.Options{ABI: "armeabi-v7a", DPI: "xhdpi"}, []string{"split_config.armeabi_v7a.apk", "split_config.xhdpi.apk"}},
+		{apk.Options{ABI: "x86_64"}, []string{"split_config.x86_64.apk"}},
+		{apk.Options{ABI: "x86", DPI: "hdpi"}, []string{"split_config.x86.apk", "split_config.hdpi.apk"}},
 	}
 	var latest *apk.Release
 	for _, tc := range cases {

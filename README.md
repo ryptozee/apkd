@@ -126,8 +126,11 @@ module's build information.
 
 `-abi`, `-dpi` and `-sdk` describe the device APKd presents to Play, and Play
 picks the config splits to match. For example, `-abi armeabi-v7a -dpi xhdpi`
-gives `split_config.armeabi_v7a.apk` and `split_config.xhdpi.apk`. Choosing
-`x86` or `x86_64` switches to an x86_64 device profile.
+gives `split_config.armeabi_v7a.apk` and `split_config.xhdpi.apk`, and
+`-abi x86_64` gives `split_config.x86_64.apk` (useful for emulators). Only the
+device's native ABI list changes; it is still presented as the same phone. If
+an app ships no build for the requested ABI, for example no 32-bit `x86`
+build, Play reports it as unavailable (exit code 1, or HTTP 422).
 
 ### Older versions
 
@@ -399,8 +402,8 @@ off exponentially (30 s, doubling, capped at 15 min). When every session is
 backed off, the API answers 503 with `Retry-After`.
 
 The `abi`, `sdk` and `dpi` options shape the device configuration that is
-uploaded, so Play itself chooses the matching config splits. `x86` and
-`x86_64` use an x86_64 device profile.
+uploaded, so Play itself chooses the matching config splits. APKd always
+presents the same phone and changes only those properties.
 
 ### Source layout
 
@@ -467,7 +470,7 @@ APKd is an independent Go implementation. It includes material from
 [gplayapi](https://github.com/AuroraOSS/gplayapi) by Aurora OSS, also licensed
 GPL-3.0-or-later:
 
-- the device profiles in `internal/device/profiles/`;
+- the device profile in `internal/device/profiles/`;
 - the request header constants in `internal/gplay/registrar.go` and
   `internal/gplay/signer.go`;
 - the protobuf message and field naming in `internal/playpb/`.

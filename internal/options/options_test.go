@@ -84,7 +84,7 @@ func TestTargetDescribesTheDeviceProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x86.Profile == d.Profile || x86.ABI[0] != "x86_64" {
-		t.Fatalf("x86_64 should switch to an x86 device: %+v", x86)
+	if x86.Profile != d.Profile || !reflect.DeepEqual(x86.ABI, []string{"x86_64", "x86"}) {
+		t.Fatalf("x86_64 should keep the same phone with an x86 ABI list: %+v", x86)
 	}
 }

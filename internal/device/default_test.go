@@ -4,6 +4,7 @@ package device
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ryptozee/apkd/internal/apk"
@@ -37,7 +38,7 @@ func TestDefaultReturnsAFreshCopy(t *testing.T) {
 }
 
 func TestEmbeddedProfilesAreComplete(t *testing.T) {
-	for _, name := range []string{"px_9a", "google_kiwi_x86_64"} {
+	for _, name := range []string{"px_9a"} {
 		p, ok := Lookup(name)
 		if !ok {
 			t.Fatalf("profile %s not embedded", name)
@@ -66,8 +67,8 @@ func TestWith(t *testing.T) {
 		{"defaults", apk.Options{}, "px_9a", "arm64-v8a", "35", "15", "420"},
 		{"arm64", apk.Options{ABI: "arm64-v8a"}, "px_9a", "arm64-v8a", "35", "15", "420"},
 		{"armv7 is 32-bit only", apk.Options{ABI: "armeabi-v7a"}, "px_9a", "armeabi-v7a,armeabi", "35", "15", "420"},
-		{"x86_64 switches device", apk.Options{ABI: "x86_64"}, "google_kiwi_x86_64", "x86_64,x86", "34", "14", "240"},
-		{"x86 is 32-bit only", apk.Options{ABI: "x86"}, "google_kiwi_x86_64", "x86", "34", "14", "240"},
+		{"x86_64 keeps the phone", apk.Options{ABI: "x86_64"}, "px_9a", "x86_64,x86", "35", "15", "420"},
+		{"x86 is 32-bit only", apk.Options{ABI: "x86"}, "px_9a", "x86", "35", "15", "420"},
 		{"sdk", apk.Options{SDK: 30}, "px_9a", "arm64-v8a", "30", "11", "420"},
 		{"sdk 33", apk.Options{SDK: 33}, "px_9a", "arm64-v8a", "33", "13", "420"},
 		{"ldpi", apk.Options{DPI: "ldpi"}, "px_9a", "arm64-v8a", "35", "15", "120"},
@@ -78,9 +79,9 @@ func TestWith(t *testing.T) {
 		{"xxhdpi", apk.Options{DPI: "xxhdpi"}, "px_9a", "arm64-v8a", "35", "15", "480"},
 		{"xxxhdpi", apk.Options{DPI: "xxxhdpi"}, "px_9a", "arm64-v8a", "35", "15", "640"},
 		{"armv7 old sdk", apk.Options{ABI: "armeabi-v7a", SDK: 19}, "px_9a", "armeabi-v7a,armeabi", "19", "4.4", "420"},
-		{"x86 old sdk", apk.Options{ABI: "x86", SDK: 19}, "google_kiwi_x86_64", "x86", "19", "4.4", "240"},
+		{"x86 old sdk", apk.Options{ABI: "x86", SDK: 19}, "px_9a", "x86", "19", "4.4", "420"},
 		{"future sdk", apk.Options{SDK: 38}, "px_9a", "arm64-v8a", "38", "18", "420"},
-		{"all", apk.Options{ABI: "x86_64", SDK: 29, DPI: "xxhdpi", VersionCode: 5}, "google_kiwi_x86_64", "x86_64,x86", "29", "10", "480"},
+		{"all", apk.Options{ABI: "x86_64", SDK: 29, DPI: "xxhdpi", VersionCode: 5}, "px_9a", "x86_64,x86", "29", "10", "480"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -154,5 +155,34 @@ func TestWithRejectsImpossibleCombinations(t *testing.T) {
 				t.Fatalf("error %v does not wrap ErrUnsupported", err)
 			}
 		})
+	}
+}
+
+// Google Play serves a PC or Play Games on PC device only the games enabled
+// for it, so presenting one would make ordinary apps "unavailable".
+func TestNoEmbeddedProfileIsAPCDevice(t *testing.T) {
+	for name, p := range embedded {
+		for _, f := range p.list("Features") {
+			if f == "android.hardware.type.pc" || strings.HasPrefix(f, "com.google.android.play.feature.HPE") {
+				t.Errorf("profile %s declares %s", name, f)
+			}
+		}
+	}
+}
+
+// Switching ABI changes only the native platform list, for ARM and x86
+// alike; the device model stays the default phone.
+func TestWithABINeverSwitchesDevice(t *testing.T) {
+	want := Default()
+	for _, abi := range []string{"arm64-v8a", "armeabi-v7a", "x86_64", "x86"} {
+		p, err := Default().With(apk.Options{ABI: abi})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range want.Props {
+			if k != "Platforms" && p.Props[k] != v {
+				t.Errorf("%s: %s = %q, want %q", abi, k, p.Props[k], v)
+			}
+		}
 	}
 }
