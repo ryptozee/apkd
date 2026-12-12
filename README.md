@@ -52,12 +52,19 @@ apkd -version
 
 Prebuilt binaries for Linux, macOS and Windows (amd64 and arm64) are published
 on the project's [GitHub Releases](https://github.com/ryptozee/apkd/releases)
-page. Each archive contains the `apkd` binary, this README and the licence.
-Check the archive against `checksums.txt` before you use it:
+page for every release from v0.1.2 on. Each archive contains the `apkd`
+binary, this README and the licence. Check the archive against
+`checksums.txt` before you use it, and optionally confirm with the GitHub CLI
+that it was built by this repository's release workflow from the release tag:
 
 ```sh
 sha256sum -c checksums.txt --ignore-missing
+gh attestation verify apkd_0.1.2_linux_amd64.tar.gz --repo ryptozee/apkd
 ```
+
+On macOS, a binary downloaded with a browser is quarantined by Gatekeeper,
+because it is not notarised. Clear the flag after checking it:
+`xattr -d com.apple.quarantine apkd`.
 
 ### From source
 
@@ -493,6 +500,12 @@ make lint           # gofmt check + go vet
 make test-race      # hermetic tests with the race detector
 make build          # bin/apkd, with the version from git
 ```
+
+Releases are made by pushing a version tag: `git tag v0.2.0 && git push
+origin v0.2.0`. The [release workflow](.github/workflows/release.yml) then
+runs the tests, builds the archives with GoReleaser, publishes them with
+`checksums.txt` to GitHub Releases and attests their build provenance.
+`make release-snapshot` builds the same archives locally without publishing.
 
 To report a security vulnerability, see [SECURITY.md](SECURITY.md). Please
 do not open a public issue.

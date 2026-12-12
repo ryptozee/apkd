@@ -1,6 +1,10 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# GoReleaser v2. Local snapshot builds only: `make release-snapshot`.
-# Publishing is disabled below; nothing here uploads anywhere.
+# GoReleaser v2.
+#
+# Releases are published by .github/workflows/release.yml when a v* tag is
+# pushed: it builds the archives below, uploads them with checksums.txt to a
+# GitHub release, and attests their build provenance. Locally, use
+# `make release-snapshot`, which builds into dist/ and never publishes.
 version: 2
 
 project_name: apkd
@@ -20,7 +24,7 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.version={{ .Tag }} # same form as go install builds: v0.1.2
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
@@ -45,10 +49,24 @@ snapshot:
 changelog:
   use: git
   sort: asc
+  abbrev: 7
   filters:
     exclude:
       - "^Merge "
 
-# Never publish: no GitHub release, no uploads.
 release:
-  disable: true
+  github:
+    owner: ryptozee
+    name: apkd
+  name_template: "APKd {{ .Tag }}"
+  # Tags like v0.2.0-rc.1 become pre-releases.
+  prerelease: auto
+  footer: |
+    ## Verify your download
+
+    ```sh
+    sha256sum -c checksums.txt --ignore-missing
+    gh attestation verify apkd_{{ .Version }}_<os>_<arch>.tar.gz --repo ryptozee/apkd
+    ```
+
+    Or install with Go: `go install github.com/ryptozee/apkd/cmd/apkd@{{ .Tag }}`
