@@ -274,8 +274,12 @@ session ids or signed CDN URLs, are never passed to clients. CORS is open
 
 ```sh
 curl -s 'http://127.0.0.1:8080/api/info?url=com.example.app'
-curl -OJ 'http://127.0.0.1:8080/api/download?url=com.example.app&abi=arm64-v8a'
+curl -fOJ 'http://127.0.0.1:8080/api/download?url=com.example.app&abi=arm64-v8a'
 ```
+
+`-f` (`--fail`) makes curl exit with an error on a 4xx or 5xx answer instead
+of saving the JSON error body as a file named `download`. To read the error,
+leave out `-OJ`, or run the same query against `/api/info`.
 
 ### Rate limits and API keys
 

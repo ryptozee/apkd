@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -216,5 +217,28 @@ func TestDownloadCommandErrors(t *testing.T) {
 	err := downloadCommand(ctx, &fakeResolver{err: apk.ErrNotFound}, nil, job, io.Discard, io.Discard)
 	if !errors.Is(err, apk.ErrNotFound) {
 		t.Fatalf("not found err = %v", err)
+	}
+}
+
+// Resolver errors usually name the package already; the CLI adds it only
+// when they do not, so it appears exactly once either way.
+func TestDownloadCommandNamesPackageOnce(t *testing.T) {
+	ctx := context.Background()
+	job := downloadJob{link: "com.a.b", dir: t.TempDir(), now: fixedNow}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"error names it", fmt.Errorf("%w: com.a.b", apk.ErrNotFound), "app not found on Google Play: com.a.b"},
+		{"error does not", errors.New("play getItems: HTTP 500"), "com.a.b: play getItems: HTTP 500"},
+	} {
+		err := downloadCommand(ctx, &fakeResolver{err: tc.err}, nil, job, io.Discard, io.Discard)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+		if !errors.Is(err, tc.err) {
+			t.Errorf("%s: error chain lost: %v", tc.name, err)
+		}
 	}
 }

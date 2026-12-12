@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ryptozee/apkd/internal/apk"
@@ -46,6 +47,11 @@ func downloadCommand(ctx context.Context, r apk.Resolver, cdn *http.Client, job 
 	fmt.Fprintf(stderr, "resolving %s ...\n", pkg)
 	rel, err := r.Resolve(ctx, pkg, job.opt)
 	if err != nil {
+		// Most resolver errors already name the package; prefix it only
+		// when they do not, so it is printed once.
+		if strings.Contains(err.Error(), pkg) {
+			return err
+		}
 		return fmt.Errorf("%s: %w", pkg, err)
 	}
 	var size int64
